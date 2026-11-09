@@ -34,13 +34,13 @@ global borderGuis := []
 
 ; Инициализируем настройки из INI
 InitSettings()
-A_TrayMenu.Insert("1&", "Color", ToggleColor)
-A_TrayMenu.Insert("2&", "Sound", ToggleSound)
+A_TrayMenu.Insert("1&", "Color`tALT+CTRL+SHIFT+C", ToggleColor)
+A_TrayMenu.Insert("2&", "Sound`tALT+CTRL+SHIFT+S", ToggleSound)
 A_TrayMenu.Insert("3&")
 if ENABLE_SOUND
-    A_TrayMenu.Check("Sound")
+    A_TrayMenu.Check("Sound`tALT+CTRL+SHIFT+S")
 if ENABLE_COLOR
-    A_TrayMenu.Check("Color")
+    A_TrayMenu.Check("Color`tALT+CTRL+SHIFT+C")
 
 
 ; --- ИНИЦИАЛИЗАЦИЯ ДИНАМИЧЕСКИХ ТЕКСТОВЫХ ИНДИКАТОРОВ ДЛЯ ВСЕХ МОНИТОРОВ ---
@@ -313,9 +313,9 @@ ToggleSound(*) {
     global ENABLE_SOUND
     ENABLE_SOUND := !ENABLE_SOUND
     if ENABLE_SOUND
-        A_TrayMenu.Check("Sound")
+        A_TrayMenu.Check("Sound`tALT+CTRL+SHIFT+S")
     else
-        A_TrayMenu.Uncheck("Sound")
+        A_TrayMenu.Uncheck("Sound`tALT+CTRL+SHIFT+S")
     IniWrite(ENABLE_SOUND ? "true" : "false",
         INI_FILE, "General", "EnableSound")
 }
@@ -324,9 +324,9 @@ ToggleColor(*) {
     global ENABLE_COLOR
     ENABLE_COLOR := !ENABLE_COLOR
     if ENABLE_COLOR
-        A_TrayMenu.Check("Color")
+        A_TrayMenu.Check("Color`tALT+CTRL+SHIFT+C")
     else
-        A_TrayMenu.Uncheck("Color")
+        A_TrayMenu.Uncheck("Color`tALT+CTRL+SHIFT+C")
     IniWrite(ENABLE_COLOR ? "true" : "false",
         INI_FILE, "General", "EnableColor")
 }
@@ -663,6 +663,11 @@ DrawLanguage(langId)
     if (langId != lastLang)
         LogMessage("Switch language from " . lastLang . " to " . langId)
 
+    currentExcluded := IsActiveProcessExcluded()
+    ; При изменении языка, приложения (а точнее исключительности) или флага индикации нужна перерисовка. Иначе выходим
+    if (langId = lastLang && currentExcluded = lastWasExcluded && ENABLE_COLOR = lastColorEnabled)
+        return
+
     color := 0
     labelText := ""
 
@@ -676,11 +681,6 @@ DrawLanguage(langId)
         color := COLOR_ENG
         labelText := "EN"
     }
-
-    currentExcluded := IsActiveProcessExcluded()
-
-    if (langId = lastLang && currentExcluded = lastWasExcluded && ENABLE_COLOR = lastColorEnabled)
-        return
 
     if (ENABLE_SOUND && langId != lastLang)
     {
