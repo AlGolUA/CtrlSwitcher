@@ -106,118 +106,13 @@ OnSpecialKeyPress(ihObj, vk, sc) {
     ; Навигация и редактирование делают сохраненное слово недостоверным.
     ; Tab и Enter обрабатываются как разделители в OnKeyPress.
     if (vk = 0x08 || (vk >= 0x25 && vk <= 0x28) || vk = 0x1B || vk = 0x2E || vk = 0x12 || vk = 0x5B || vk = 0x5C) {
-        global charBuffer, trailingSeparators
-        charBuffer := ""
-        trailingSeparators := ""
+        ResetBuffer()
     }
 }
 
-; --- ТРАНСЛИТЕРАЦИЯ ВЫДЕЛЕННОГО ТЕКСТА ИЛИ ПОСЛЕДНЕГО СЛОВА ---
 Pause::
 {
-    global currentLayoutState, ID_ENG, ID_RUS, charBuffer, trailingSeparators
-
-    ; 1. Бережно сохраняем текущий буфер обмена пользователя
-    oldClipboard := ClipboardAll()
-    A_Clipboard := ""
-
-    ; Копируем выделенный текст через Ctrl+C
-    Send("^c")
-
-    ; Выделение имеет приоритет; без выделения используем последнее слово.
-    hasSelection := ClipWait(0.5)
-    if (!hasSelection && charBuffer = "")
-    {
-        A_Clipboard := oldClipboard
-        return
-    }
-
-    copiedText := hasSelection ? A_Clipboard : charBuffer
-    LogMessage("Transliterate " . copiedText)
-
-    ; Карты раскладок (строгий учет регистра символов)
-    enChars := "qwertyuiop[]asdfghjkl;'zxcvbnm,.QWERTYUIOP{}ASDFGHJKL:`"ZXCVBNM<>``~@#$^&"
-    ruChars := "йцукенгшщзхъфывапролджэячсмитьбюЙЦУКЕНГШЩЗХЪФЫВАПРОЛДЖЭЯЧСМИТЬБЮёЁ`"№;:?"
-
-    ; Общие символы раскладок преобразуются по текущему направлению.
-    enPunctuation := Map(".", "ю", ",", "б", "?", ",", "/", ".", ";", "ж", ":", "Ж", "`"", "Э")
-    ruPunctuation := Map(".", "/", ",", "?", "?", "&", ";", "$", ":", "^", "`"", "@")
-
-    transliteratedText := ""
-    isTextRussian := false
-    ; Направление для неоднозначных символов определяется последней заменой.
-    fromRussian := false
-
-    ; Посимвольно перебираем и конвертируем строку
-    Loop parse, copiedText
-    {
-        char := A_LoopField
-
-        ; Неоднозначная пунктуация не меняет направление последующих замен.
-        punctuation := fromRussian ? ruPunctuation : enPunctuation
-        if (punctuation.Has(char))
-        {
-            transliteratedText .= punctuation[char]
-            continue
-        }
-
-        posEn := InStr(enChars, char, true)
-        if (posEn > 0)
-        {
-            ; Расстановка конкатенации строго через точки с пробелами по правилам v2
-            transliteratedText .= SubStr(ruChars, posEn, 1)
-            fromRussian := false
-            continue
-        }
-
-        posRu := InStr(ruChars, char, true)
-        if (posRu > 0)
-        {
-            transliteratedText .= SubStr(enChars, posRu, 1)
-            fromRussian := true
-            isTextRussian := true
-            continue
-        }
-
-        transliteratedText .= char
-    }
-    LogMessage("Transliterated " . transliteratedText)
-
-    if (hasSelection) {
-        SendText(transliteratedText)
-        trailingSeparators := ""
-    } else {
-        ; Удаляем слово вместе с разделителями, затем восстанавливаем их.
-        backspaceCount := StrLen(charBuffer) + StrLen(trailingSeparators)
-        SetKeyDelay(10, 15)
-        SendEvent("{Backspace " backspaceCount "}")
-        SendText(transliteratedText . trailingSeparators)
-    }
-
-    ; Перезаписываем глобальный буфер новым значением
-    charBuffer := transliteratedText
-
-    ; Вычисляем, на какой язык нужно перейти
-    if (isTextRussian)
-        currentLayoutState := ID_ENG
-    else
-        currentLayoutState := ID_RUS
-
-    ; КРИТИЧЕСКОЕ ИСПРАВЛЕНИЕ (ПОРЯДОК ДЕЙСТВИЙ): Сначала принудительно ждем,
-    ; пока пользователь ПОЛНОСТЬЮ ОТПУСТИТ все физические клавиши на клавиатуре!
-    KeyWait("LCtrl")
-    KeyWait("RCtrl")
-    KeyWait("LShift")
-    KeyWait("RShift")
-    KeyWait("Backspace")
-
-    ; Только теперь, на "чистой" от модификаторов клавиатуре, тихо меняем раскладку в фоне.
-    ; У Windows больше нет ни единого аппаратного повода выкинуть оверлей смены языка!
-    LogMessage("Switch language after transliteration to " . currentLayoutState)
-    SwitchLanguageUniversal(currentLayoutState)
-
-    ; Восстанавливаем исходный буфер обмена пользователя
-    A_Clipboard := oldClipboard
+    Transliterate()
 }
 
 ; Фиксируем время нажатия Ctrl
@@ -284,6 +179,117 @@ LogMessage(text) {
 }
 
 ; --- ФУНКЦИИ ---
+
+; --- ТРАНСЛИТЕРАЦИЯ ВЫДЕЛЕННОГО ТЕКСТА ИЛИ ПОСЛЕДНЕГО СЛОВА ---
+Transliterate() {
+    global currentLayoutState, ID_ENG, ID_RUS, charBuffer, trailingSeparators
+
+    ; 1. Бережно сохраняем текущий буфер обмена пользователя
+    oldClipboard := ClipboardAll()
+    A_Clipboard := ""
+
+    ; Копируем выделенный текст через Ctrl+C
+    Send("^c")
+
+    ; Выделение имеет приоритет; без выделения используем последнее слово.
+    hasSelection := ClipWait(0.5)
+    if (!hasSelection && charBuffer = "")
+    {
+        A_Clipboard := oldClipboard
+        return
+    }
+
+    copiedText := hasSelection ? A_Clipboard : charBuffer . trailingSeparators
+    LogMessage("Transliterate " . copiedText)
+
+    ; Карты раскладок (строгий учет регистра символов)
+    enChars := "qwertyuiop[]asdfghjkl;'zxcvbnm,.QWERTYUIOP{}ASDFGHJKL:`"ZXCVBNM<>``~@#$^&"
+    ruChars := "йцукенгшщзхъфывапролджэячсмитьбюЙЦУКЕНГШЩЗХЪФЫВАПРОЛДЖЭЯЧСМИТЬБЮёЁ`"№;:?"
+
+    ; Общие символы раскладок преобразуются по текущему направлению.
+    enPunctuation := Map(".", "ю", ",", "б", "?", ",", "/", ".", ";", "ж", ":", "Ж", "`"", "Э")
+    ruPunctuation := Map(".", "/", ",", "?", "?", "&", ";", "$", ":", "^", "`"", "@")
+
+    transliteratedText := ""
+    isTextRussian := false
+    lastRu := 0
+    ; Направление для неоднозначных символов определяется последней заменой.
+    fromRussian := false
+
+    ; Посимвольно перебираем и конвертируем строку
+    Loop parse, copiedText
+    {
+        char := A_LoopField
+
+        ; Неоднозначная пунктуация не меняет направление последующих замен.
+        punctuation := fromRussian ? ruPunctuation : enPunctuation
+        if (punctuation.Has(char))
+        {
+            transliteratedText .= punctuation[char]
+            continue
+        }
+
+        posEn := InStr(enChars, char, true)
+        if (posEn > 0)
+        {
+            ; Расстановка конкатенации строго через точки с пробелами по правилам v2
+            transliteratedText .= SubStr(ruChars, posEn, 1)
+            lastRu := -1 ; Английская буква последняя
+            continue
+        }
+
+        posRu := InStr(ruChars, char, true)
+        if (posRu > 0)
+        {
+            transliteratedText .= SubStr(enChars, posRu, 1)
+            fromRussian := true
+            lastRu := 1 ; Русская буква последняя
+            continue
+        }
+
+        transliteratedText .= char
+    }
+    LogMessage("Transliterated " . transliteratedText)
+
+    if (hasSelection) {
+        SendText(transliteratedText)
+        trailingSeparators := ""
+    } else {
+        ; Удаляем слово вместе с разделителями, затем восстанавливаем их.
+        backspaceCount := StrLen(charBuffer) + StrLen(trailingSeparators)
+        SetKeyDelay(10, 15)
+        SendEvent("{Backspace " backspaceCount "}")
+        SendText(transliteratedText)
+        trailingSeparators := ""
+    }
+
+    ; Перезаписываем глобальный буфер новым значением
+    charBuffer := transliteratedText
+    LogMessage("CharBuffer: " . charBuffer . " Trailing separators: " . trailingSeparators)
+
+    ; КРИТИЧЕСКОЕ ИСПРАВЛЕНИЕ (ПОРЯДОК ДЕЙСТВИЙ): Сначала принудительно ждем,
+    ; пока пользователь ПОЛНОСТЬЮ ОТПУСТИТ все физические клавиши на клавиатуре!
+    KeyWait("LCtrl")
+    KeyWait("RCtrl")
+    KeyWait("LShift")
+    KeyWait("RShift")
+    KeyWait("Backspace")
+
+    ; Только теперь, на "чистой" от модификаторов клавиатуре, тихо меняем раскладку в фоне.
+    ; У Windows больше нет ни единого аппаратного повода выкинуть оверлей смены языка!
+    ; Меняем раскладку на основе последней буквы
+    if (lastRu = 1) {
+        SwitchLanguageUniversal(ID_ENG)
+        LogMessage("Switch language after transliteration to " .  ID_ENG)
+    } else if (lastRu = -1) {
+        SwitchLanguageUniversal(ID_RUS)
+        LogMessage("Switch language after transliteration to " .  ID_RUS)
+    }
+
+    ; Восстанавливаем исходный буфер обмена пользователя
+    A_Clipboard := oldClipboard
+}
+
 SetLayoutTrayIcon(layout) {
     switch layout {
         case ID_ENG:
@@ -427,9 +433,27 @@ UpdateStateFromSystem()
     }
 }
 
+ResetBuffer()
+{
+    global charBuffer, trailingSeparators
+    charBuffer := ""
+    trailingSeparators := ""
+}
+
+ResetBufferOnWindowChange()
+{
+    static lastActiveWindow := 0
+    activeWindow := WinActive("A")
+    if (activeWindow = lastActiveWindow)
+        return
+    lastActiveWindow := activeWindow
+    ResetBuffer()
+}
+
 SyncLanguages()
 {
     global currentLayoutState, textGuis, borderGuis
+    ResetBufferOnWindowChange()
     UpdateStateFromSystem()
     if (!IsActiveProcessExcluded())
     {
@@ -508,6 +532,7 @@ IsActiveProcessExcluded()
 ; Метод OnKeyPress использует глобальный буфер (ИСПРАВЛЕНО!)
 OnKeyPress(ihObj, char)
 {
+    ResetBufferOnWindowChange()
     ; InputHook может передать несколько символов за один вызов.
     Loop parse, char {
         PlayLetterSound(A_LoopField)
@@ -586,8 +611,7 @@ OnTypedCharacter(char)
 
                 SendText(char)
                 ; Запоминаем реально вставленное слово, включая многострочные подстановки.
-                charBuffer := ""
-                trailingSeparators := ""
+                ResetBuffer()
                 replacementText := StrReplace(StrReplace(replacement, "\r", "`n"), "\n", "`n")
                 Loop parse, replacementText
                     RememberCharacter(A_LoopField)
@@ -604,11 +628,13 @@ RememberCharacter(char)
 {
     global charBuffer, trailingSeparators
     if (InStr(" `t`r`n,.!?-()", char)) {
-        if (charBuffer != "")
+        if (charBuffer != "") {
             trailingSeparators .= char
+            LogMessage("CharBuffer: " . charBuffer . " Trailing separators: " . trailingSeparators)
+        }
         return
     }
-    ; Пунктуация внутри слова может быть буквой в неверной раскладке (cgfcb,j).
+    ; Пунктуация внутри слова может быть буквой в неверной раскладке (cgfcb,j = спасибо).
     ; Окончательную границу слова задают пробел, Tab или перевод строки.
     if (trailingSeparators != "") {
         if (InStr(trailingSeparators, " ") || InStr(trailingSeparators, "`t")
@@ -619,6 +645,7 @@ RememberCharacter(char)
         trailingSeparators := ""
     }
     charBuffer .= char
+    LogMessage("CharBuffer: " . charBuffer . " Trailing separators: " . trailingSeparators)
 }
 
 HideLanguages()
