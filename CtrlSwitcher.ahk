@@ -1,4 +1,9 @@
-﻿;@Ahk2Exe-AddResource icons\en.ico, 201
+﻿#Requires AutoHotkey v2.0
+
+;@Ahk2Exe-SetVersion 1.3
+;@Ahk2Exe-SetName CtrlSwither
+;@Ahk2Exe-SetDescription Утилита для удобства переключения языка. https://github.com/AlGolUA/CtrlSwitcher
+;@Ahk2Exe-AddResource icons\en.ico, 201
 ;@Ahk2Exe-AddResource icons\ru.ico, 202
 ;@Ahk2Exe-AddResource icons\uk.ico, 203
 #Requires AutoHotkey v2.0
